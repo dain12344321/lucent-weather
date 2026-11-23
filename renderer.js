@@ -565,6 +565,22 @@ function renderHourly(s, at, skyAt) {
   }
 }
 
+$("hours").addEventListener("wheel", (event) => {
+  const { deltaMode, deltaX, deltaY } = event;
+  if (event.ctrlKey || event.shiftKey || deltaX || !deltaY) return;
+
+  const hours = event.currentTarget;
+  const { scrollLeft, scrollWidth, clientWidth } = hours;
+  const maxScroll = scrollWidth - clientWidth;
+  if (maxScroll <= 0 || (deltaY < 0 ? scrollLeft <= 0 : Math.ceil(scrollLeft) >= maxScroll)) return;
+
+  // Use the vertical wheel on the hour strip, and let the panel scroll at either end.
+  event.preventDefault();
+  const units = deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
+    : deltaMode === WheelEvent.DOM_DELTA_PAGE ? clientWidth : 1;
+  hours.scrollBy({ left: deltaY * units });
+}, { passive: false });
+
 $("to-outlook").onclick = () =>
   scrollToPage("outlook-page");
 $("to-now").onclick = () =>

@@ -167,8 +167,8 @@
 <button class="page-link" id="to-outlook" type="button">Radar & seven days ↓</button></div>
 <div class="weather-page" id="outlook-page"><div class="card-head"><span>YOUR LOCAL OUTLOOK</span><button class="page-link" id="to-now" type="button">↑ Now</button></div>
 <section class="radar-card" aria-labelledby="radar-title"><h2 id="radar-title" class="visually-hidden">Local precipitation radar</h2><div id="radar-map" role="application" aria-label="Local precipitation radar map"></div><div class="radar-controls"><button id="radar-play" type="button">Play</button><label class="visually-hidden" for="radar-time">Radar frame</label><input id="radar-time" type="range" min="0" max="0" value="0" aria-label="Radar frame"/><button id="radar-refresh" type="button" aria-label="Refresh radar">↻</button></div><p id="radar-status" role="status" aria-live="polite">Scroll here to load radar</p><div class="radar-legend">Reflectivity · light <span></span> heavy · NOAA/NWS</div></section>
-        <section class="outlook">
-          <p class="eyebrow">SEVEN DAYS AHEAD</p>
+        <section class="outlook" aria-labelledby="outlook-title" tabindex="0">
+          <p class="eyebrow" id="outlook-title">SEVEN DAYS AHEAD</p>
           <div id="days" aria-live="polite"></div>
         </section>
 </div>      </section>
