@@ -1,5 +1,11 @@
 # Lucent Weather development handoff
 
+## 2026-11-23 · Codex · Forecast wheel scrolling
+
+- Added a vertical scrollbar to the Seven Days Ahead card. Wheel scrolling over the card, dragging the thumb, and keyboard navigation can reach all seven days.
+- The Next 24 Hours strip shown in the reference also accepts the vertical wheel to move between hours. Horizontal gestures still work directly, and wheel events pass through at the end of the strip.
+- Passed all 40 automated tests. Verified real mouse-wheel input, dragging and keyboard input in an isolated Windows Electron fixture at 430 × 790 and 320 × 660. The change is ready for release review.
+
 ## 2026-11-18 · Codex · Release v1.1.0
 
 - Promoted the approved forecast and taskbar design to v1.1.0 and updated the Windows distribution notes.

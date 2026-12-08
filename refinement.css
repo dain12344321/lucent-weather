@@ -188,7 +188,15 @@ body[data-arc-phase="night"] #daylight-arc > path[stroke-dasharray] { stroke: #c
 #radar-map .leaflet-control-attribution { background: #172630ed; color: #d6e0e8; }
 #radar-map .leaflet-control-attribution a { color: #b9def5; }
 
-.outlook { margin: 0; padding: 10px 13px 4px; }
+.outlook {
+  margin: 0;
+  padding: 10px 13px 4px;
+  max-height: min(220px, 45cqh);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff66 transparent;
+}
+.outlook:focus-visible { outline: 2px solid #f5d799; outline-offset: -3px; }
 .outlook > .eyebrow { margin: 0 0 4px; }
 
 .day {
