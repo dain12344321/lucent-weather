@@ -19,6 +19,7 @@ const RUNTIME_FILES = Object.freeze([
   "placement.js",
   "geometry.js",
   "visibility.js",
+  "renderer-recovery.js",
   "weather-service.cjs",
   "qa.cjs",
   "taskbar-qa.cjs",

@@ -3,6 +3,7 @@ const {spawn} = require("node:child_process");
 const path = require("node:path");
 const {tileBounds} = require("./placement");
 const {geometryDecision, boundsEqual} = require("./geometry");
+const {recoverRenderer} = require("./renderer-recovery");
 const {createVisibilityGate} = require("./visibility");
 
 const HELPER_STALE_MS = 8000;
@@ -78,9 +79,7 @@ module.exports = function secondaryWidgets(getConfig, getLast, getPanel, log) {
       if (getLast() && !entry.closed)
         window.webContents.send("weather", getLast());
     });
-    window.webContents.on("render-process-gone", () => {
-      if (!entry.closed) window.reload();
-    });
+    recoverRenderer(window, app, log, "secondary");
     window.loadFile("dock.html")
       .then(() => { if (!entry.closed) start(); })
       .catch((error) => log("secondary-load-error", {message: error.message}));
@@ -163,7 +162,7 @@ module.exports = function secondaryWidgets(getConfig, getLast, getPanel, log) {
               if (!boundsEqual(bounds, window.getBounds())) window.setBounds(bounds);
             }
             const transition = entry.gate.observe(decision.shown, decision.reason);
-            if (transition.action) log("secondary-tile-transition", {id, action:transition.action, reason:decision.reason, frontClass:g.frontClass});
+            if (transition.action) log("secondary-tile-transition", {id, action:transition.action, reason:decision.reason, frontClass:g.frontClass, blockerClass:g.blockerClass});
             if (transition.action === "hide") hide(entry);
             if (!decision.shown || entry.closed || window.isDestroyed()) continue;
             if (entry.gate.state === "shown" && !window.isVisible())

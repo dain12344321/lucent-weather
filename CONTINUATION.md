@@ -1,5 +1,12 @@
 # Lucent Weather development handoff
 
+## 2026-12-10 · Codex · Taskbar visibility and renderer recovery, v1.1.1
+
+- The native helper excludes Explorer's full-monitor XAML host in both foreground and background coverage checks. Diagnostics identify the window class that actually blocked the taskbar.
+- The panel and tiles coalesce duplicate renderer exits and back off repeated reloads. A recovered or closed window skips its pending reload.
+- All 41 automated tests passed. Comparing both helpers with the same native windows reproduced the old false hide, confirmed the fix, and kept a real fullscreen-sized window behind the overlay classified as covered.
+- On the available taskbar, native QA passed 36 ordinary switching samples with zero hides, fullscreen video and borderless hide/restore, five reopen cycles, live weather and radar, and renderer/helper recovery. Multi-monitor and exclusive games were outside this run.
+
 ## 2026-11-23 · Codex · Forecast wheel scrolling
 
 - Added a vertical scrollbar to the Seven Days Ahead card. Wheel scrolling over the card, dragging the thumb, and keyboard navigation can reach all seven days.

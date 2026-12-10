@@ -13,6 +13,7 @@ app.userAgentFallback = `LucentWeather/${app.getVersion()} (+https://github.com/
 const fs = require("node:fs");
 const {tileBounds} = require("./placement");
 const {geometryDecision, boundsEqual} = require("./geometry");
+const {recoverRenderer} = require("./renderer-recovery");
 const {createVisibilityGate} = require("./visibility");
 const primaryVisibility = createVisibilityGate();
 const { json, fetchWeather, validPlace, normalizeConfig } = require("./weather-service.cjs");
@@ -193,6 +194,7 @@ function observeTaskbar() {
           display: b,
           foreground: f,
           frontClass: g.frontClass,
+          blockerClass: g.blockerClass,
           foregroundHandle: g.foregroundHandle,
           taskbarAbove: g.taskbarAbove,
           fullscreenBlocked: g.fullscreenBlocked,
@@ -204,11 +206,11 @@ function observeTaskbar() {
           if (!boundsEqual(bounds, dock.getBounds())) dock.setBounds(bounds);
         }
         if (reason !== lastDecision) {
-          log("visibility", { reason, frontClass: g.frontClass });
+          log("visibility", { reason, frontClass: g.frontClass, blockerClass: g.blockerClass });
           lastDecision = reason;
         }
         const transition = primaryVisibility.observe(decision.shown, reason);
-        if (transition.action) log("tile-transition", {action:transition.action, reason, foreground:f, frontClass:g.frontClass});
+        if (transition.action) log("tile-transition", {action:transition.action, reason, foreground:f, frontClass:g.frontClass, blockerClass:g.blockerClass});
         if (transition.action === "hide" && dock.isVisible()) dock.hide();
         if (!decision.shown) continue;
         if (primaryVisibility.state === "shown" && !dock.isVisible()) dock.showInactive();
@@ -349,21 +351,11 @@ else {
         observer.kill();
       }
     }, 2000);
-    dock.webContents.on("render-process-gone", () => {
-      log("dock-renderer-restart");
-      setTimeout(() => {
-        if (!app.quitting) dock.reload();
-      }, 750);
-    });
+    recoverRenderer(dock, app, log, "dock");
     dock.webContents.on("did-finish-load", () => {
       if (last) dock.webContents.send("weather", last);
     });
-    win.webContents.on("render-process-gone", () => {
-      log("panel-renderer-restart");
-      setTimeout(() => {
-        if (!app.quitting) win.reload();
-      }, 750);
-    });
+    recoverRenderer(win, app, log, "panel");
     win.webContents.on("did-finish-load", () => {
       if (last) win.webContents.send("weather", last);
     });

@@ -1,12 +1,12 @@
-# Lucent Weather 1.1.0
+# Lucent Weather 1.1.1
 
 A weather and daylight companion for Windows 11. A small taskbar tile opens a weather-responsive forecast, hourly outlook, sun/moon card, and radar.
 
-Version 1.1.0 refines the weather-responsive forecast and taskbar tile. Rain, showers, and freezing precipitation have distinct icons. The hourly readings and seven-day forecast are easier to scan, and compact windows show more of the forecast at a glance.
+Version 1.1.1 keeps taskbar tiles steady when Windows opens shell overlays and spaces out repeated renderer recovery attempts. Version 1.1.0 refines the weather-responsive forecast and taskbar tile. Rain, showers, and freezing precipitation have distinct icons. The hourly readings and seven-day forecast are easier to scan, and compact windows show more of the forecast at a glance.
 
 ## Download and run
 
-Download **LucentWeather-v1.1.0-Windows-x64.zip** from [GitHub Releases](https://github.com/dain12344321/lucent-weather/releases). Extract the complete ZIP to a permanent folder and double-click **LucentWeather.exe**. No installer, account, API key, Node.js, or WSL is needed to run it. Keep the runtime files, `locales`, and `resources` beside the executable.
+Download the Windows x64 ZIP from [GitHub Releases](https://github.com/dain12344321/lucent-weather/releases). Extract the complete ZIP to a permanent folder and double-click **LucentWeather.exe**. No installer, account, API key, Node.js, or WSL is needed to run it. Keep the runtime files, `locales`, and `resources` beside the executable.
 
 The optional `Install-LucentWeather.cmd` copies the app to a location you choose and can create shortcuts. See [distribution instructions](LUCENTWEATHER-DISTRIBUTION.md). GitHub **Code → Download ZIP** contains source code; use the release asset for Windows.
 

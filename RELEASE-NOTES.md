@@ -1,3 +1,8 @@
+# Lucent Weather v1.1.1
+
+- Keeps tiles visible when Explorer opens a monitor-sized XAML overlay. Fullscreen apps still hide the tile on their own display.
+- Coalesces repeated renderer exits and spaces out reloads when a window keeps failing.
+
 # Lucent Weather v1.1.0
 
 - Refines the forecast typography, spacing, and panel contrast across daylight and nighttime scenes.

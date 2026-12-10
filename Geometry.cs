@@ -72,7 +72,8 @@ class Geometry {
  static bool IsShellWindow(IntPtr h,IntPtr taskbar){
   if(BelongsTo(h,taskbar))return true;
   string c=RawClassName(h);
-  return c=="Progman"||c=="WorkerW"||c=="Shell_TrayWnd"||c=="Shell_SecondaryTrayWnd";
+  // Explorer can open a monitor-sized XAML host while the taskbar stays exposed.
+  return c=="XamlExplorerHostIslandWindow"||c=="Progman"||c=="WorkerW"||c=="Shell_TrayWnd"||c=="Shell_SecondaryTrayWnd";
  }
  static bool CoversTaskbarMonitor(IntPtr taskbar,IntPtr widget,IntPtr foreground,Rect monitor,out Rect front){
   front=new Rect();
@@ -81,19 +82,26 @@ class Geometry {
   if((GetWindowLong(foreground,-20)&0x20)!=0||!FrameBounds(foreground,out front))return false;
   return CoversMonitor(front,monitor);
  }
- static bool FullscreenAboveTaskbar(IntPtr taskbar,IntPtr widget,IntPtr foreground,out Rect front){
+ static bool FullscreenAboveTaskbar(IntPtr taskbar,IntPtr widget,IntPtr foreground,out Rect front,out IntPtr blocker){
   // Active games may use a presentation surface below Explorer's nominal
   // z-order. Keep the foreground check, then inspect background full-monitor
   // windows above the taskbar so a dialog cannot expose a tile over a game.
   front=new Rect();
+  blocker=IntPtr.Zero;
   var info=new MonitorInfo();info.Size=Marshal.SizeOf(typeof(MonitorInfo));
   if(taskbar==IntPtr.Zero||!GetMonitorInfo(MonitorFromWindow(taskbar,2),ref info))return false;
-  if(CoversTaskbarMonitor(taskbar,widget,foreground,info.Monitor,out front))return true;
+  if(CoversTaskbarMonitor(taskbar,widget,foreground,info.Monitor,out front)){
+   blocker=foreground;
+   return true;
+  }
   IntPtr candidate=GetTopWindow(IntPtr.Zero);
   for(int i=0;i<1024&&candidate!=IntPtr.Zero;i++){
    if(candidate==taskbar)return false;
    Rect candidateBounds;
-   if(candidate!=widget&&CoversTaskbarMonitor(taskbar,widget,candidate,info.Monitor,out candidateBounds))return true;
+   if(candidate!=foreground&&candidate!=widget&&CoversTaskbarMonitor(taskbar,widget,candidate,info.Monitor,out candidateBounds)){
+    blocker=candidate;
+    return true;
+   }
    candidate=GetWindow(candidate,GW_HWNDNEXT);
   }
   return false;
@@ -161,7 +169,8 @@ class Geometry {
       bool widgetVisible=widgetOk&&IsWindowVisible(widget);
       IntPtr fg=GetForegroundWindow();
       Rect front;
-      bool fullscreenBlocked=FullscreenAboveTaskbar(taskbar,widget,fg,out front);
+      IntPtr blocker;
+      bool fullscreenBlocked=FullscreenAboveTaskbar(taskbar,widget,fg,out front,out blocker);
       bool taskbarAbove=taskbar!=IntPtr.Zero&&widgetOk&&IsAbove(widget,taskbar);
       if(!widgetVisible||fullscreenBlocked||!taskbarAbove)raised=false;
       else if(!raised)raised=SetWindowPos(widget,HWND_TOPMOST,0,0,0,0,SWP_NOSIZE|SWP_NOMOVE|SWP_NOACTIVATE|SWP_NOOWNERZORDER|SWP_NOSENDCHANGING);
@@ -177,7 +186,7 @@ class Geometry {
       }
       bars.Append("]");
       if(!secondary)lastSecondaryBars=bars.ToString();
-      output.WriteLine("{\"secondaryBars\":"+bars+",\"tray\":"+(trayOk?Json(trayRect):"null")+",\"fullscreenBlocked\":"+(fullscreenBlocked?"true":"false")+",\"taskbarAbove\":"+(taskbarAbove?"true":"false")+",\"visible\":"+(visible?"true":"false")+",\"frontClass\":\""+ClassName(fg)+"\",\"foregroundHandle\":\""+fg.ToInt64()+"\",\"bar\":"+Json(bar)+",\"front\":"+Json(front)+"}");
+      output.WriteLine("{\"secondaryBars\":"+bars+",\"tray\":"+(trayOk?Json(trayRect):"null")+",\"fullscreenBlocked\":"+(fullscreenBlocked?"true":"false")+",\"taskbarAbove\":"+(taskbarAbove?"true":"false")+",\"visible\":"+(visible?"true":"false")+",\"frontClass\":\""+ClassName(fg)+"\",\"blockerClass\":\""+ClassName(blocker)+"\",\"foregroundHandle\":\""+fg.ToInt64()+"\",\"bar\":"+Json(bar)+",\"front\":"+Json(front)+"}");
      }catch{
       WriteUnavailable(output,secondary?"[]":lastSecondaryBars);
      }
