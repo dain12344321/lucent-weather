@@ -3,7 +3,7 @@
 The canonical published source is the GitHub repository. The historical WSL checkout layout is shown below. On this PC WSL was retired. Version 1.0.0 was built in a temporary native Windows checkout, using the same Windows build entry point as CI. The permanent Windows handoff folder holds release ZIPs, QA evidence and rollback material.
 
 ```text
-/home/dain0/projects/lucent-weather/       WSL source checkout
+$HOME/projects/lucent-weather/             WSL source checkout
 ├── package.json / package-lock.json      pinned Node metadata
 ├── node_modules/                         WSL-only npm dependencies
 ├── build-icon.cjs                        WSL/Node icon build

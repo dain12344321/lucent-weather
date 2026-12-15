@@ -1,5 +1,11 @@
 # Lucent Weather development handoff
 
+## 2026-12-15 · Gemini (Antigravity) · Public repo hygiene (`gemini/public-hygiene`)
+
+- Replaced hardcoded `/home/dain0` path in `LUCENTWEATHER-WSL-MAP.md` with `$HOME` and sanitized owner/machine wording in `AGENTS.md` per public-repo hygiene rules.
+- Verified `node --test geometry.test.cjs` passes.
+- Rollback: `git revert` this merge.
+
 ## 2026-11-23 · Codex · Forecast wheel scrolling
 
 - Added a vertical scrollbar to the Seven Days Ahead card. Wheel scrolling over the card, dragging the thumb, and keyboard navigation can reach all seven days.
