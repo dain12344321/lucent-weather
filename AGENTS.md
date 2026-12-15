@@ -1,6 +1,6 @@
 # Lucent Weather
 
-On Dain's Windows PC, read `~\AGENTS.md` first (hard rules, naming, and "Working together": locks, branches, commits). This is the sole Git source tree for the native Windows app. On that PC it lives in `source\` inside the project folder `~\projects\lucent-weather`, which also holds the release, QA and rollback evidence and the handoff notes (`CONTINUATION.md`, not in Git). This is a public repo: no keys, serials or machine details in commits.
+On a local dev machine, read `~/AGENTS.md` (or `~\AGENTS.md` on Windows) first for standing rules, naming, and "Working together" (locks, branches, commits). This is the sole Git source tree for the native Windows app. On Windows it lives in `source\` inside the project folder `~\projects\lucent-weather`, which also holds the release, QA and rollback evidence and the handoff notes (`CONTINUATION.md`). This is a public repo: no keys, serials, personal paths, or machine details in commits.
 
 - WSL is retired: keep Git and node_modules on the Windows disk (NTFS), inside `source\`.
 - Build with `npm ci`, `npm test`, then `npm run build:release`; the native helper bridge invokes the Windows C# compiler.
@@ -9,4 +9,4 @@ On Dain's Windows PC, read `~\AGENTS.md` first (hard rules, naming, and "Working
 - Preserve the original Windows user-data path `%APPDATA%\clear-weather`. QA uses an isolated profile.
 - Before publishing, run the automated suite and native Windows QA, inspect screenshots, and compare package/installed hashes. Build into a fresh directory rather than merging runtime trees.
 - Update README, release notes and the Windows continuation/receipt (`CONTINUATION.md` in the project folder) when shipping a version.
-- No sub-agents for the current refinement task, per Dain's latest instruction.
+- Keep changes focused and well-tested before opening a PR or merging to `main`.
