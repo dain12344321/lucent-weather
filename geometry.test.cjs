@@ -6,6 +6,7 @@ const {
   taskbarVisibility,
   geometryDecision,
   boundsEqual,
+  boundsClose,
 } = require("./geometry");
 
 const display = {x: 0, y: 0, width: 1920, height: 1080};
@@ -53,4 +54,14 @@ test("ordinary window overlap cannot hide a tile under the fullscreen-only polic
   assert.equal(taskbarVisibility({bar,visible:true,fullscreenBlocked:true,widgetExposed:true},display),"fullscreen-covered");
   assert.equal(taskbarVisibility({bar,visible:false,fullscreenBlocked:false},display),"taskbar-hidden");
   assert.equal(taskbarVisibility({bar:{...bar,y:1079},visible:true,fullscreenBlocked:false},display),"taskbar-offscreen");
+});
+
+test("exposedHeight rejects horizontally offscreen bars and boundsClose absorbs 1px DPI drift", () => {
+  assert.equal(exposedHeight({x: -2000, y: 1032, width: 1920, height: 48}, display), 0);
+  assert.equal(exposedHeight({x: 0, y: 1200, width: 1920, height: 48}, display), 0);
+  assert.equal(taskbarVisibility({bar: {x: 2000, y: 1032, width: 1920, height: 48}, visible: true, fullscreenBlocked: false}, display), "taskbar-offscreen");
+  const a = {x: 8, y: 1394, width: 204, height: 44};
+  assert.equal(boundsClose(a, {x: 9, y: 1393, width: 204, height: 45}, 1), true);
+  assert.equal(boundsClose(a, {x: 12, y: 1394, width: 204, height: 44}, 1), false);
+  assert.equal(boundsClose(a, null), false);
 });

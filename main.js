@@ -4,23 +4,35 @@ const {
   Tray,
   Menu,
   nativeImage,
+  nativeTheme,
   ipcMain,
   screen,
+  shell,
 } = require("electron");
 // Small transparent flyouts should not compete with fullscreen game swapchains.
 app.disableHardwareAcceleration();
 app.userAgentFallback = `LucentWeather/${app.getVersion()} (+https://github.com/dain12344321/lucent-weather)`;
 const fs = require("node:fs");
 const {tileBounds} = require("./placement");
-const {geometryDecision, boundsEqual} = require("./geometry");
+const {
+  MIN_TASKBAR_WIDTH,
+  MIN_EXPOSED_HEIGHT,
+  exposedHeight,
+  geometryDecision,
+  boundsClose,
+} = require("./geometry");
 const {recoverRenderer} = require("./renderer-recovery");
 const {createVisibilityGate} = require("./visibility");
 const primaryVisibility = createVisibilityGate();
 const { json, fetchWeather, validPlace, normalizeConfig } = require("./weather-service.cjs");
 const path = require("node:path");
+const { spawn, execFile } = require("node:child_process");
 const qa = process.argv.find((a) => a.startsWith("--qa-output="))?.slice(12);
 // Keep the original profile across the Lucent Weather rebrand.
 app.setPath("userData", qa ? path.join(qa, "qa-profile") : path.join(app.getPath("appData"), "clear-weather"));
+const REFRESH_INTERVAL_MS = 15 * 60 * 1000;
+const WEATHER_RETRY_DELAYS = [10000, 30000, 60000, 300000];
+const ALLOWED_EXTERNAL_HOSTS = new Set(["www.openstreetmap.org", "openstreetmap.org", "leafletjs.com"]);
 let win,
   dock,
   tray,
@@ -30,12 +42,18 @@ let win,
   last = null,
   busy = false,
   timer,
+  weatherRetryTimer,
+  resumeRefreshTimer,
+  weatherFailures = 0,
   observerRetry,
   watchdog,
   panelOpenedAt = 0,
+  panelBlurHiddenAt = 0,
   panelBlurTimer,
   lastGeometryAt = 0,
-  observerFailures = 0;
+  observerFailures = 0,
+  suspended = false,
+  taskbarTheme = null;
 function log(event, details = {}) {
   try {
     const p = path.join(app.getPath("userData"), "stability.log");
@@ -49,22 +67,29 @@ function log(event, details = {}) {
     );
   } catch {}
 }
-const secondary = require("./secondary")(()=>config,()=>last,()=>win,log);
-let secondaryBars=[];
-let selectedDock=null;
+const secondary = require("./secondary")(
+  () => config,
+  () => last,
+  () => win,
+  log,
+  () => taskbarTheme,
+);
+let secondaryBars = [];
+let selectedDock = null;
 let testBlurDismiss = false;
 function diagnostics() {
   return {
     version: app.getVersion(),
     position: config.position ?? "tray",
     screens: config.screens ?? "primary",
-    secondary:secondary.diagnostics(),
-    visible: dock?.isVisible(),
-    panelVisible: win?.isVisible(),
-    panelFocused: win?.isFocused(),
-    panelMinimized: win?.isMinimized(),
-    topmost: dock?.isAlwaysOnTop(),
-    bounds: dock?.getBounds(),
+    taskbarTheme,
+    secondary: secondary.diagnostics(),
+    visible: dock && !dock.isDestroyed() ? dock.isVisible() : false,
+    panelVisible: win && !win.isDestroyed() ? win.isVisible() : false,
+    panelFocused: win && !win.isDestroyed() ? win.isFocused() : false,
+    panelMinimized: win && !win.isDestroyed() ? win.isMinimized() : false,
+    topmost: dock && !dock.isDestroyed() ? dock.isAlwaysOnTop() : false,
+    bounds: dock && !dock.isDestroyed() ? dock.getBounds() : null,
     helperPid: observer?.pid,
     geometry,
     lastGeometryAt,
@@ -73,24 +98,86 @@ function diagnostics() {
     visibilityReason: primaryVisibility.lastReason,
   };
 }
-const { spawn } = require("node:child_process");
 function publish(s) {
   if (win && !win.isDestroyed()) win.webContents.send("weather", s);
   if (dock && !dock.isDestroyed()) dock.webContents.send("weather", s);
   secondary.publish(s);
 }
+function publishTaskbarTheme(next) {
+  if (next !== "light" && next !== "dark") return;
+  taskbarTheme = next;
+  if (dock && !dock.isDestroyed()) dock.webContents.send("taskbar-theme", next);
+  secondary.setTaskbarTheme(next);
+}
+function refreshTaskbarTheme() {
+  if (process.platform !== "win32") return;
+  execFile(
+    "reg.exe",
+    [
+      "query",
+      "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+      "/v",
+      "SystemUsesLightTheme",
+    ],
+    { windowsHide: true, timeout: 3000 },
+    (error, stdout) => {
+      if (error || typeof stdout !== "string") return;
+      const match = /SystemUsesLightTheme\s+REG_DWORD\s+0x([0-9a-f]+)/i.exec(stdout);
+      if (!match) return;
+      const value = Number.parseInt(match[1], 16);
+      publishTaskbarTheme(value === 1 ? "light" : "dark");
+    },
+  );
+}
+function openAllowedExternal(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === "https:" && ALLOWED_EXTERNAL_HOSTS.has(parsed.hostname)) {
+      shell.openExternal(parsed.href).catch(() => {});
+      return true;
+    }
+  } catch {}
+  return false;
+}
 const configPath = () => path.join(app.getPath("userData"), "settings.json");
 function save(value = config) {
   fs.mkdirSync(app.getPath("userData"), { recursive: true });
+  const serialized = JSON.stringify(value, null, 2);
   const temp = configPath() + ".tmp";
-  fs.writeFileSync(temp, JSON.stringify(value, null, 2));
-  fs.renameSync(temp, configPath());
+  fs.writeFileSync(temp, serialized);
+  try {
+    fs.renameSync(temp, configPath());
+  } catch (error) {
+    if (error && (error.code === "EPERM" || error.code === "EBUSY")) {
+      fs.writeFileSync(configPath(), serialized);
+      try { fs.unlinkSync(temp); } catch {}
+    } else {
+      throw error;
+    }
+  }
 }
 function label(p) {
   return [p.name, p.admin1, p.country].filter(Boolean).join(", ");
 }
+function resetRefreshInterval() {
+  if (qa) return;
+  clearInterval(timer);
+  timer = setInterval(refresh, REFRESH_INTERVAL_MS);
+}
+function scheduleWeatherRetry() {
+  if (qa || app.quitting || suspended || !config.place) return;
+  clearTimeout(weatherRetryTimer);
+  const delay = WEATHER_RETRY_DELAYS[Math.min(weatherFailures, WEATHER_RETRY_DELAYS.length - 1)];
+  weatherFailures += 1;
+  weatherRetryTimer = setTimeout(() => {
+    weatherRetryTimer = null;
+    if (!app.quitting && !suspended) refresh();
+  }, delay);
+}
 function refresh() {
   if (busy || !config.place) return;
+  clearTimeout(weatherRetryTimer);
+  weatherRetryTimer = null;
   return updateWeather(config, false);
 }
 async function updateWeather(requested, selection) {
@@ -104,22 +191,28 @@ async function updateWeather(requested, selection) {
       save(next);
       config = next;
     }
+    weatherFailures = 0;
+    clearTimeout(weatherRetryTimer);
+    weatherRetryTimer = null;
+    resetRefreshInterval();
     last = {
       data,
       place: config.place,
       unit: config.unit,
       updated: Date.now(),
     };
-    tray.setToolTip(
+    tray?.setToolTip(
       `${config.place.name}: ${Math.round(data.current.temperature_2m)}°${config.unit}`,
     );
     publish(last);
     // A renderer restart must not mark a successful forecast as failed.
     try {
-      const icon = await win.webContents.executeJavaScript(
-        `window.trayImage(${JSON.stringify(Math.round(data.current.temperature_2m))})`,
-      );
-      if (!app.quitting) tray.setImage(nativeImage.createFromDataURL(icon));
+      if (win && !win.isDestroyed()) {
+        const icon = await win.webContents.executeJavaScript(
+          `window.trayImage(${JSON.stringify(Math.round(data.current.temperature_2m))})`,
+        );
+        if (!app.quitting) tray?.setImage(nativeImage.createFromDataURL(icon));
+      }
     } catch (e) { log("tray-render-error", {message:e.message}); }
   } catch (e) {
     if (app.quitting) return;
@@ -127,22 +220,31 @@ async function updateWeather(requested, selection) {
     publish({ error: e.message, last, selectionFailed: selection });
     if (selection) throw e;
     tray?.setToolTip("Lucent Weather — update unavailable");
+    scheduleWeatherRetry();
   } finally {
     busy = false;
   }
 }
 function show() {
-  const anchor=selectedDock && !selectedDock.isDestroyed() ? selectedDock : dock;
+  if (!win || win.isDestroyed()) return;
+  const anchor = selectedDock && !selectedDock.isDestroyed() ? selectedDock : (dock && !dock.isDestroyed() ? dock : null);
   const d = anchor ? screen.getDisplayMatching(anchor.getBounds()) : screen.getPrimaryDisplay(),
     w = d.workArea;
-  const height = Math.min(790, w.height - 24);
+  const height = Math.max(360, Math.min(790, w.height - 24));
+  const width = Math.min(430, Math.max(320, w.width - 24));
+  const anchorX = anchor ? anchor.getBounds().x : w.x + w.width - width - 12;
+  const targetX = config.position !== "left"
+    ? Math.max(w.x + 12, Math.min(w.x + w.width - width - 12, anchorX + 204 - width))
+    : w.x + 12;
+  const targetY = Math.max(w.y + 8, w.y + w.height - height - 10);
   win.setBounds({
-    x: config.position !== "left" ? Math.max(w.x+12, Math.min(w.x+w.width-442, (anchor?.getBounds().x ?? w.x+w.width-442)+204-430)) : w.x + 12,
-    y: w.y + w.height - height - 10,
-    width: 430,
-    height,
+    x: Math.round(targetX),
+    y: Math.round(targetY),
+    width: Math.round(width),
+    height: Math.round(height),
   });
   clearTimeout(panelBlurTimer);
+  panelBlurHiddenAt = 0;
   panelOpenedAt = Date.now();
   log("panel-open");
   if (win.isMinimized()) win.restore();
@@ -151,7 +253,7 @@ function show() {
   win.webContents.send("tick");
 }
 function observeTaskbar() {
-  if (app.quitting) return;
+  if (app.quitting || !dock || dock.isDestroyed()) return;
   clearTimeout(observerRetry);
   primaryVisibility.reset();
   const child = spawn(
@@ -167,8 +269,25 @@ function observeTaskbar() {
   let buffer = "",
     lastDecision;
   log("observer-start", { pid: child.pid });
+  let finished = false;
+  const recover = (reason) => {
+    if (finished) return;
+    finished = true;
+    if (observer !== child) return;
+    observer = null;
+    primaryVisibility.reset();
+    if (dock && !dock.isDestroyed() && dock.isVisible()) dock.hide();
+    if (app.quitting) return;
+    observerFailures++;
+    log("observer-restart", { reason });
+    observerRetry = setTimeout(
+      observeTaskbar,
+      Math.min(1000 * observerFailures, 10000),
+    );
+  };
+  child._recover = recover;
   child.stdout.on("data", (chunk) => {
-    if (observer !== child || app.quitting) return;
+    if (observer !== child || app.quitting || !dock || dock.isDestroyed()) return;
     buffer += chunk.toString();
     if (buffer.length > 65536) {
       buffer = "";
@@ -178,63 +297,71 @@ function observeTaskbar() {
     const lines = buffer.split("\n");
     buffer = lines.pop();
     for (const line of lines) {
+      if (observer !== child || app.quitting || !dock || dock.isDestroyed()) return;
+      if (!line.trim()) continue;
       try {
         const g = JSON.parse(line),
           r = screen.screenToDipRect(null, g.bar),
           f = screen.screenToDipRect(null, g.front),
+          bb = g.blockerBounds ? screen.screenToDipRect(null, g.blockerBounds) : null,
           display = screen.getDisplayMatching(r),
           b = display.bounds;
-        secondaryBars=g.secondaryBars||[];
+        secondaryBars = g.secondaryBars || [];
         secondary.sync(secondaryBars);
         lastGeometryAt = Date.now();
         observerFailures = 0;
         geometry = {
           taskbar: r,
-          tray: g.tray ? screen.screenToDipRect(null,g.tray) : null,
+          tray: g.tray ? screen.screenToDipRect(null, g.tray) : null,
           display: b,
           foreground: f,
+          blockerBounds: bb,
           frontClass: g.frontClass,
           blockerClass: g.blockerClass,
           foregroundHandle: g.foregroundHandle,
           taskbarAbove: g.taskbarAbove,
+          widgetMinimized: g.widgetMinimized,
           fullscreenBlocked: g.fullscreenBlocked,
         };
-        const decision = geometryDecision({...g, bar:r}, b);
+        const decision = geometryDecision({...g, bar: r}, b);
         const reason = decision.reason;
-        if (g.visible && r.width >= 400 && r.height >= 24) {
+        if (decision.shown && r.width >= MIN_TASKBAR_WIDTH && exposedHeight(r, b) >= MIN_EXPOSED_HEIGHT) {
           const bounds = tileBounds(r, geometry.tray, config.position);
-          if (!boundsEqual(bounds, dock.getBounds())) dock.setBounds(bounds);
+          if (!boundsClose(bounds, dock.getBounds(), 1)) dock.setBounds(bounds);
         }
         if (reason !== lastDecision) {
           log("visibility", { reason, frontClass: g.frontClass, blockerClass: g.blockerClass });
           lastDecision = reason;
         }
         const transition = primaryVisibility.observe(decision.shown, reason);
-        if (transition.action) log("tile-transition", {action:transition.action, reason, foreground:f, frontClass:g.frontClass, blockerClass:g.blockerClass});
-        if (transition.action === "hide" && dock.isVisible()) dock.hide();
+        if (transition.action) {
+          log("tile-transition", {
+            action: transition.action,
+            reason,
+            foreground: f,
+            frontClass: g.frontClass,
+            blockerClass: g.blockerClass,
+          });
+        }
+        if (primaryVisibility.state === "hidden") {
+          if (dock.isVisible()) dock.hide();
+          continue;
+        }
         if (!decision.shown) continue;
-        if (primaryVisibility.state === "shown" && !dock.isVisible()) dock.showInactive();
+        if (primaryVisibility.state === "shown") {
+          if (dock.isMinimized() || g.widgetMinimized) dock.restore();
+          if (!dock.isVisible()) {
+            dock.setAlwaysOnTop(true, "screen-saver");
+            dock.showInactive();
+          } else if (g.taskbarAbove) {
+            dock.setAlwaysOnTop(true, "screen-saver");
+          }
+        }
       } catch (e) {
         log("observer-sample-error", { message: e.message });
       }
     }
   });
-  let finished = false;
-  const recover = (reason) => {
-    if (finished) return;
-    finished = true;
-    if (observer !== child) return;
-    observer = null;
-    primaryVisibility.reset();
-    if (dock && !dock.isDestroyed()) dock.hide();
-    if (app.quitting) return;
-    observerFailures++;
-    log("observer-restart", { reason });
-    observerRetry = setTimeout(
-      observeTaskbar,
-      Math.min(1000 * observerFailures, 10000),
-    );
-  };
   child.on("error", (e) => recover(e.message));
   child.stderr.on("data", (data) =>
     log("observer-stderr", { message: data.toString().slice(0, 200) }),
@@ -246,7 +373,7 @@ else {
   app.on("second-instance", (_, argv) => {
     const report = argv.find((a) => a.startsWith("--diagnostics="));
     if (report) {
-      fs.mkdirSync(path.dirname(report.slice(14)), {recursive:true});
+      fs.mkdirSync(path.dirname(report.slice(14)), {recursive: true});
       fs.writeFileSync(
         report.slice(14),
         JSON.stringify(diagnostics(), null, 2),
@@ -254,14 +381,35 @@ else {
       return;
     }
     if (argv.includes("--quit")) app.quit();
-    else if (win && dock) show();
+    else if (win && !win.isDestroyed() && dock && !dock.isDestroyed()) show();
   });
   app.whenReady().then(async () => {
     app.setAppUserModelId("LucentWeather.Desktop");
     const { session, powerMonitor } = require("electron");
     session.defaultSession.setPermissionRequestHandler((_web, _permission, callback) => callback(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
-    powerMonitor.on("resume", () => { if (!busy && (!last || Date.now() - last.updated > 5 * 60000)) refresh(); });
+    powerMonitor.on("suspend", () => {
+      suspended = true;
+      clearTimeout(weatherRetryTimer);
+      clearTimeout(resumeRefreshTimer);
+      secondary.setSuspended(true);
+    });
+    powerMonitor.on("resume", () => {
+      suspended = false;
+      lastGeometryAt = Date.now();
+      secondary.setSuspended(false);
+      refreshTaskbarTheme();
+      clearTimeout(resumeRefreshTimer);
+      // Give the OS network stack a few seconds to reconnect after wake before refreshing.
+      if (!qa && config.place && (!last || Date.now() - last.updated > 5 * 60000)) {
+        resumeRefreshTimer = setTimeout(() => {
+          resumeRefreshTimer = null;
+          if (!app.quitting && !suspended && !busy) refresh();
+        }, 4000);
+      }
+    });
+    nativeTheme.on("updated", refreshTaskbarTheme);
+    screen.on("display-metrics-changed", refreshTaskbarTheme);
     try {
       config = JSON.parse(fs.readFileSync(configPath(), "utf8"));
     } catch {}
@@ -269,8 +417,8 @@ else {
     win = new BrowserWindow({
       width: 430,
       height: 790,
-      minWidth: 390,
-      minHeight: 500,
+      minWidth: 320,
+      minHeight: 360,
       frame: false,
       skipTaskbar: true,
       resizable: false,
@@ -293,6 +441,7 @@ else {
       panelBlurTimer = setTimeout(
         () => {
           if (!win.isDestroyed() && win.isVisible() && !win.isFocused()) {
+            panelBlurHiddenAt = Date.now();
             log("panel-dismiss-blur");
             win.hide();
           }
@@ -314,8 +463,14 @@ else {
         win.hide();
       }
     });
-    win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-    win.webContents.on("will-navigate", (e) => e.preventDefault());
+    win.webContents.setWindowOpenHandler(({ url }) => {
+      openAllowedExternal(url);
+      return { action: "deny" };
+    });
+    win.webContents.on("will-navigate", (e, url) => {
+      e.preventDefault();
+      openAllowedExternal(url);
+    });
     win.setAlwaysOnTop(true, "pop-up-menu");
     await win.loadFile("index.html");
     dock = new BrowserWindow({
@@ -326,6 +481,9 @@ else {
       show: false,
       skipTaskbar: true,
       resizable: false,
+      minimizable: false,
+      maximizable: false,
+      type: "toolbar",
       // Allow an explicit click to transfer focus from Start to our flyout.
       // A non-activating tile lets the fullscreen game regain focus in between.
       focusable: true,
@@ -342,22 +500,24 @@ else {
     dock.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     dock.webContents.on("will-navigate", (e) => e.preventDefault());
     await dock.loadFile("dock.html");
+    refreshTaskbarTheme();
     observeTaskbar();
     watchdog = setInterval(() => {
-      if (observer && Date.now() - lastGeometryAt > 8000) {
-        log("observer-stalled");
-        primaryVisibility.reset();
-        dock.hide();
-        observer.kill();
-      }
+      if (suspended || !observer || Date.now() - lastGeometryAt <= 8000) return;
+      const stalled = observer;
+      log("observer-stalled");
+      stalled._recover?.("observer-stalled");
+      try { stalled.kill(); } catch {}
     }, 2000);
     recoverRenderer(dock, app, log, "dock");
     dock.webContents.on("did-finish-load", () => {
+      if (dock.isDestroyed()) return;
+      if (taskbarTheme) dock.webContents.send("taskbar-theme", taskbarTheme);
       if (last) dock.webContents.send("weather", last);
     });
     recoverRenderer(win, app, log, "panel");
     win.webContents.on("did-finish-load", () => {
-      if (last) win.webContents.send("weather", last);
+      if (!win.isDestroyed() && last) win.webContents.send("weather", last);
     });
     const image = await win.webContents.executeJavaScript(
       "window.trayImage(null)",
@@ -366,7 +526,12 @@ else {
     tray.setToolTip("Lucent Weather");
     updateTrayMenu();
     tray.on("click", () => {
+      if (!win || win.isDestroyed()) return;
       if (win.isVisible()) return win.hide();
+      if (Date.now() - panelBlurHiddenAt < 600) {
+        panelBlurHiddenAt = 0;
+        return;
+      }
       selectedDock = dock;
       show();
     });
@@ -383,7 +548,7 @@ else {
     } else {
       if (!config.place) show();
       await refresh();
-      timer = setInterval(refresh, 15 * 60 * 1000);
+      resetRefreshInterval();
     }
   }).catch(e => { log("startup-error", {message:e.stack}); app.exit(1); });
   app.on("before-quit", () => {
@@ -392,6 +557,8 @@ else {
     clearInterval(watchdog);
     clearTimeout(panelBlurTimer);
     clearTimeout(observerRetry);
+    clearTimeout(weatherRetryTimer);
+    clearTimeout(resumeRefreshTimer);
     secondary.close();
     observer?.kill();
   });
@@ -435,21 +602,32 @@ handle("select", async (_, p, unit) => {
 handle("refresh", refresh);
 
 handle("toggle", (event) => {
-  const target=BrowserWindow.fromWebContents(event.sender);
-  const same=(selectedDock && !selectedDock.isDestroyed() ? selectedDock : dock)===target;
-  selectedDock=target;
-  if(win.isVisible()&&same)win.hide();else show();
+  if (!win || win.isDestroyed()) return;
+  const target = BrowserWindow.fromWebContents(event.sender);
+  const same = (selectedDock && !selectedDock.isDestroyed() ? selectedDock : dock) === target;
+  selectedDock = target;
+  if (win.isVisible() && same) {
+    win.hide();
+    return;
+  }
+  if (!win.isVisible() && same && Date.now() - panelBlurHiddenAt < 600) {
+    panelBlurHiddenAt = 0;
+    return;
+  }
+  show();
 });
-handle("hide", () => win.hide());
+handle("hide", () => {
+  if (win && !win.isDestroyed()) win.hide();
+});
 function placementMenu() {
   return { label:"Position", submenu:[
     {label:"Left corner",type:"radio",checked:config.position==="left",click:()=>setPosition("left")},
     {label:"Beside system tray",type:"radio",checked:config.position!=="left",click:()=>setPosition("tray")},
   ]};
 }
-function contextMenu() {
+function contextMenu(fromTray = false) {
   return Menu.buildFromTemplate([
-    {label:"Open weather",click:show},
+    {label:"Open weather",click:()=>{ if (fromTray) selectedDock = dock; show(); }},
     {label:"Refresh",click:refresh},
     placementMenu(),
     {label:"Screens",submenu:[
@@ -460,24 +638,34 @@ function contextMenu() {
     {label:"Quit Lucent Weather",click:()=>app.quit()},
   ]);
 }
-function updateTrayMenu() { tray?.setContextMenu(contextMenu()); }
+function updateTrayMenu() { tray?.setContextMenu(contextMenu(true)); }
 function setPosition(position) {
-  config.position=position==="tray"?"tray":"left";
+  config.position = position === "tray" ? "tray" : "left";
   save();
-  if(geometry?.taskbar) dock.setBounds(tileBounds(geometry.taskbar,geometry.tray,config.position));
-  if(win.isVisible()) show();
+  if (
+    dock && !dock.isDestroyed() &&
+    geometry?.taskbar &&
+    geometry.taskbar.width >= MIN_TASKBAR_WIDTH &&
+    exposedHeight(geometry.taskbar, geometry.display) >= MIN_EXPOSED_HEIGHT
+  ) {
+    dock.setBounds(tileBounds(geometry.taskbar, geometry.tray, config.position));
+  }
+  secondary.reposition();
+  if (win && !win.isDestroyed() && win.isVisible()) show();
   updateTrayMenu();
 }
 function setScreens(mode) {
-  config.screens=mode;
-  save(); secondary.sync(secondaryBars); updateTrayMenu();
+  config.screens = mode;
+  save();
+  secondary.sync(secondaryBars);
+  updateTrayMenu();
 }
 handle("menu", (event) => {
-  selectedDock=BrowserWindow.fromWebContents(event.sender);
-  const target=selectedDock;
+  selectedDock = BrowserWindow.fromWebContents(event.sender);
+  const target = selectedDock;
   return new Promise(resolve => {
-    const menu=contextMenu();
-    if(qa)setTimeout(()=>menu.closePopup(target),400);
-    menu.popup({window:target,callback:resolve});
+    const menu = contextMenu(false);
+    if (qa) setTimeout(() => menu.closePopup(target), 400);
+    menu.popup({window: target, callback: resolve});
   });
 });

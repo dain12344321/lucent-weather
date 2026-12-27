@@ -5,7 +5,8 @@ let active = null,
   lastError = null,
   selecting = false,
   selectionId = 0,
-  refreshing = false;
+  refreshing = false,
+  updateSeq = 0;
 window.trayImage = (temp) => {
   const c = document.createElement("canvas");
   c.width = 32;
@@ -150,8 +151,13 @@ function render(s, preview) {
   text("wind", `Wind ${value(c.wind_speed_10m)} ${u === "C" ? "km/h" : "mph"}`);
   text("humidity", `Humidity ${value(c.relative_humidity_2m)}%`);
   const t = daylight.progress;
+  const sunsetIndex = daylightNow
+    ? daylight.index
+    : daylight.previousIndex >= 0
+      ? daylight.previousIndex
+      : daylight.index;
   text("sunrise", clock(a.sunrise?.[daylightNow ? daylight.index : daylight.nextIndex]));
-  text("sunset", clock(a.sunset?.[daylight.index]));
+  text("sunset", clock(a.sunset?.[sunsetIndex]));
   const visual = skyAt(c.weather_code, daylightNow, at);
   if (preview?.phase) visual.phase = preview.phase;
   Object.assign(document.body.dataset, {
@@ -263,7 +269,7 @@ function render(s, preview) {
     );
     $("days").append(row);
   });
-  if (!days.length) {
+  if (!$("days").children.length) {
     const empty = document.createElement("p");
     empty.className = "muted";
     empty.textContent = "Daily forecast unavailable.";
@@ -280,10 +286,11 @@ function render(s, preview) {
   );
 }
 window.weather.onUpdate((s) => {
+  updateSeq++;
   const editing = !$("setup").hidden && !!state && !selecting;
   if (s.loading) {
     setRefreshBusy(true);
-    text("status", "Updating weather…");
+    if (!editing) text("status", "Updating weather…");
     return;
   }
   setRefreshBusy(false);
@@ -295,6 +302,10 @@ window.weather.onUpdate((s) => {
       return;
     }
     lastError = s.error;
+    if (editing) {
+      if (forecastState(s.last)) state = s.last;
+      return;
+    }
     if (forecastState(s.last)) {
       render(s.last);
       text("status", "Showing last update. " + s.error);
@@ -303,12 +314,15 @@ window.weather.onUpdate((s) => {
     }
   } else {
     ((lastError = null), (selecting = false));
+    if (editing) {
+      if (forecastState(s)) {
+        state = s;
+        active = s.place;
+      }
+      return;
+    }
     if (forecastState(s)) render(s);
     else clearForecast("Weather data is unavailable. Choose a location to try again.");
-  }
-  if (editing) {
-    $("setup").hidden = false;
-    $("forecast").hidden = true;
   }
 });
 $("query").addEventListener("input", () => {
@@ -390,6 +404,7 @@ $("cancel").onclick = () => {
 };
 $("refresh").onclick = async () => {
   if (refreshing) return;
+  const beforeSeq = updateSeq;
   setRefreshBusy(true);
   text("status", "Updating weather…");
   try {
@@ -397,6 +412,21 @@ $("refresh").onclick = async () => {
   } catch (e) {
     setRefreshBusy(false);
     text("status", errorMessage(e, "Refresh failed. Try again."));
+    return;
+  }
+  if (updateSeq === beforeSeq && refreshing) {
+    setRefreshBusy(false);
+    if (state) {
+      const updated = dateValue(state.updated);
+      text(
+        "status",
+        lastError
+          ? "Showing last update. " + lastError
+          : `Updated ${updated.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · °${state.unit}`,
+      );
+    } else {
+      text("status", "");
+    }
   }
 };
 $("unit").onchange = async () => {
@@ -504,7 +534,11 @@ function renderHourly(s, at, skyAt) {
       ? `${Math.round(Math.min(...temps))}° – ${Math.round(Math.max(...temps))}°`
       : "",
   );
-  const rain = list.find((h) => finite(h.rain) !== null && finite(h.rain) >= 40);
+  const rain = list.reduce((best, h) => {
+    const chance = finite(h.rain);
+    if (chance === null || chance < 40) return best;
+    return !best || chance > finite(best.rain) ? h : best;
+  }, null);
   if (rain) {
     const peak = element("strong", `${Math.round(rain.rain)}% at ${label(rain.time)}`);
     $("hourly-summary").replaceChildren("Rain chance reaches ", peak);

@@ -59,8 +59,25 @@ strong {
   max-width: 140px;
   color: #e5e5e5;
 }
+html[data-taskbar-theme="light"] button {
+  color: #171717;
+  --lucent-sun: #966318;
+  --lucent-sunset: #9a451c;
+  --lucent-moon: #53568a;
+  --lucent-cloud: #58728f;
+  --lucent-rain: #006ca0;
+  --lucent-ice: #3f6798;
+}
+html[data-taskbar-theme="light"] #detail {
+  color: #333;
+}
+html[data-taskbar-theme="light"] button:hover,
+html[data-taskbar-theme="light"] button:focus-visible {
+  background: #0000000a;
+  border-color: #00000014;
+}
 @media (prefers-color-scheme: light) {
-  button {
+  html:not([data-taskbar-theme]) button {
     color: #171717;
     --lucent-sun: #966318;
     --lucent-sunset: #9a451c;
@@ -69,17 +86,21 @@ strong {
     --lucent-rain: #006ca0;
     --lucent-ice: #3f6798;
   }
-  #detail {
+  html:not([data-taskbar-theme]) #detail {
     color: #333;
   }
-  button:hover {
+  html:not([data-taskbar-theme]) button:hover,
+  html:not([data-taskbar-theme]) button:focus-visible {
     background: #0000000a;
+    border-color: #00000014;
   }
 }
 
 /* Reset stale native-menu hover without moving or refocusing the window. */
 button.menu-dismissed:hover,
-button.menu-dismissed:focus-visible {
+button.menu-dismissed:focus-visible,
+html[data-taskbar-theme="light"] button.menu-dismissed:hover,
+html[data-taskbar-theme="light"] button.menu-dismissed:focus-visible {
   background: transparent;
   border-color: transparent;
 }

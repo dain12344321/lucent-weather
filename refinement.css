@@ -19,6 +19,10 @@ main {
   overflow-anchor: none;
 }
 
+main:has(#setup:not([hidden])) {
+  scroll-snap-type: none;
+}
+
 .weather-page {
   min-height: 100cqh;
   scroll-snap-align: start;
@@ -120,6 +124,9 @@ main {
 #daylight-arc { height: 65px; }
 #daylight-arc > line { stroke: #e1edff38; }
 body[data-arc-phase="night"] #daylight-arc > path[stroke-dasharray] { stroke: #c4cef2a6; }
+body[data-arc-phase="night"] #sun-times { flex-direction: row-reverse; }
+body[data-arc-phase="night"] #sun-times > div:first-child { text-align: right; }
+body[data-arc-phase="night"] #sun-times > div.right { text-align: left; }
 .sun-times strong { font-size: 18px; }
 #next-event { font-size: 12px; font-weight: 600; margin: 4px 0 6px; }
 #solar-detail { text-align: center; color: var(--forecast-muted); font-size: 11px; margin: 5px 0 7px; }

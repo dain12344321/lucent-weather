@@ -20,3 +20,13 @@ test("settings recovery rejects invalid coordinates and preserves supported pref
   assert.deepEqual(normalizeConfig({...config,position:"left",screens:"all"}),{...config,position:"left",screens:"all"});
   assert.equal(normalizeConfig({...config,place:{...config.place,timezone:"invalid/zone"}}).place.timezone,"UTC");
 });
+test("slow optional hourly and air requests cannot stall the core forecast past grace window",async()=>{
+  const calls=[];
+  const pending=fetchWeather(config,url=>new Promise((resolve,reject)=>calls.push({url,resolve,reject})),{optionalGraceMs:20});
+  calls[0].resolve(daily());
+  const result=await pending;
+  assert.equal(result.current.temperature_2m,0);
+  assert.equal(result.hourly,null);
+  assert.equal(result.air,null);
+  assert.match(result.hourlyError,/unavailable/);
+});

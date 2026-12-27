@@ -75,6 +75,8 @@
     } catch {
       return null;
     }
+    let bestGuess = wall,
+      bestError = Infinity;
     for (let i = 0; i < 4; i++) {
       const p = format.formatToParts(new Date(guess)),
         v = (kind) => Number(p.find((x) => x.type === kind)?.value);
@@ -87,9 +89,15 @@
         v("second"),
       );
       if (!Number.isFinite(observed)) return null;
-      guess += wall - observed;
+      const delta = wall - observed;
+      if (Math.abs(delta) < bestError) {
+        bestError = Math.abs(delta);
+        bestGuess = guess;
+      }
+      if (delta === 0) break;
+      guess += delta;
     }
-    return Number.isFinite(guess) ? guess : null;
+    return Number.isFinite(bestGuess) ? bestGuess : null;
   }
   function describe(daily, zone, now = new Date()) {
     const days = Array.isArray(daily?.time) ? daily.time : [],
@@ -111,11 +119,12 @@
       .map((value, i) => ({ time: instant(value, zone), index: i }))
       .filter((event) => event.time !== null && ms !== null && event.time > ms)
       .sort((a, b) => a.time - b.time)[0];
-    const previous = sunsets
-      .map((value) => instant(value, zone))
-      .filter((time) => time !== null && ms !== null && time <= ms)
-      .sort((a, b) => a - b)
+    const previousEntry = sunsets
+      .map((value, i) => ({ time: instant(value, zone), index: i }))
+      .filter((event) => event.time !== null && ms !== null && event.time <= ms)
+      .sort((a, b) => a.time - b.time)
       .at(-1);
+    const previous = previousEntry?.time;
     const span = daytime
       ? set - rise
       : previous !== undefined && next?.time > previous
@@ -133,6 +142,7 @@
       set,
       daytime,
       nextIndex: next?.index ?? -1,
+      previousIndex: previousEntry?.index ?? -1,
       remaining:
         target == null || ms === null
           ? null

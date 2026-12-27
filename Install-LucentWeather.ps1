@@ -149,6 +149,30 @@ try {
   }
 
   if (Test-Path -LiteralPath $installFull) {
+    $existingExe = Join-Path $installFull 'LucentWeather.exe'
+    if (Test-Path -LiteralPath $existingExe -PathType Leaf) {
+      $running = @(Get-Process -Name 'LucentWeather','Geometry' -ErrorAction SilentlyContinue | Where-Object {
+        try { $_.Path -and $_.Path.StartsWith("$installFull\", [StringComparison]::OrdinalIgnoreCase) } catch { $false }
+      })
+      if ($running.Count -gt 0) {
+        Write-Host 'Stopping running Lucent Weather instance...'
+        try { Start-Process -FilePath $existingExe -ArgumentList '--quit' -WindowStyle Hidden | Out-Null } catch {}
+        $deadline = (Get-Date).AddSeconds(5)
+        while ((Get-Date) -lt $deadline) {
+          $still = @(Get-Process -Name 'LucentWeather','Geometry' -ErrorAction SilentlyContinue | Where-Object {
+            try { $_.Path -and $_.Path.StartsWith("$installFull\", [StringComparison]::OrdinalIgnoreCase) } catch { $false }
+          })
+          if ($still.Count -eq 0) { break }
+          Start-Sleep -Milliseconds 250
+        }
+        $remaining = @(Get-Process -Name 'LucentWeather','Geometry' -ErrorAction SilentlyContinue | Where-Object {
+          try { $_.Path -and $_.Path.StartsWith("$installFull\", [StringComparison]::OrdinalIgnoreCase) } catch { $false }
+        })
+        if ($remaining.Count -gt 0) {
+          throw 'Lucent Weather is still running from the target folder. Quit it first and rerun the installer.'
+        }
+      }
+    }
     Move-Item -LiteralPath $installFull -Destination $backup
     $backupCreated = $true
   }
@@ -201,6 +225,8 @@ if (-not $NoShortcuts) {
   if ($wantAutoStart) {
     New-Item -ItemType Directory -Path $startup -Force | Out-Null
     New-LucentWeatherShortcut -Path (Join-Path $startup 'Lucent Weather.lnk')
+  } elseif ($NoAutoStart) {
+    Remove-Item -LiteralPath (Join-Path $startup 'Lucent Weather.lnk') -Force -ErrorAction SilentlyContinue
   }
 }
 

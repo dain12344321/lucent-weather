@@ -256,3 +256,70 @@ test("radar metadata timeouts leave a usable retry control", async () => {
   assert.match(elements["radar-status"].textContent,/timed out/);
   assert.equal(elements["radar-refresh"].disabled,false);
 });
+
+test("radar restarts cleanly when scrolled away and back mid-fetch and skips zero-sized overlays", async () => {
+  const vm=require("node:vm"),fs=require("node:fs"),elements={},images=[];
+  let observe,fetchCount=0,size={x:0,y:0};
+  const map={on(){},setView(){},invalidateSize(){},getSize:()=>size,getBounds:()=>({getSouthWest:()=>({x:0,y:0}),getNorthEast:()=>({x:1,y:1})})};
+  const ctx={
+    document:{hidden:false,getElementById:name=>elements[name]??={setAttribute(){}},addEventListener(){}},
+    IntersectionObserver:class{constructor(fn){observe=fn;}observe(){}},
+    L:{map:()=>map,tileLayer:()=>({addTo(){}}),circleMarker:()=>({addTo(){return this;},setLatLng(){}}),
+      CRS:{EPSG3857:{project:x=>x}},
+      imageOverlay:()=>{const im={on(){return this;},addTo(){},remove(){}};images.push(im);return im;}},
+    fetch:(_url,{signal})=>{
+      fetchCount++;
+      if(fetchCount===1) return new Promise((_res,rej)=>signal.addEventListener("abort",()=>rej(Object.assign(Error("aborted"),{name:"AbortError"}))));
+      return Promise.resolve({ok:true,text:async()=>""});
+    },
+    DOMParser:class{parseFromString(){return {getElementsByTagName:()=>[{getAttribute:()=>"time",textContent:"2026-09-06T12:00:00Z,2026-09-06T12:10:00Z"}]};}},
+    AbortController,AbortSignal,URLSearchParams,Date,setTimeout:()=>1,clearTimeout(){},setInterval(){},
+  };
+  vm.createContext(ctx);vm.runInContext(fs.readFileSync(require.resolve("./radar.js"),"utf8")+"\nthis.radar=Radar;",ctx);
+  ctx.radar.setPlace({latitude:41,longitude:-86});
+  observe([{isIntersecting:true}]);
+  observe([{isIntersecting:false}]);
+  observe([{isIntersecting:true}]);
+  await new Promise(r=>setImmediate(r));
+  await new Promise(r=>setImmediate(r));
+  assert.equal(fetchCount,2);
+  assert.equal(images.length,0,"zero-sized container must not issue a 1x1 WMS overlay");
+  size={x:380,y:245};
+  elements["radar-refresh"].onclick();
+  await new Promise(r=>setImmediate(r));
+  assert.equal(images.length,1);
+});
+
+test("secondary taskbar placement uses compact clock margin and solar wraps midnight", () => {
+  const {tileBounds} = require("./placement");
+  const {scene} = require("./solar");
+  const {describe} = require("./daylight");
+  const verticalBar = {x: -1080, y: 1872, width: 1080, height: 48};
+  assert.equal(tileBounds(verticalBar, null, "tray", {secondary: true}).x, -316);
+  assert.equal(scene(0, 0, 15, 1320, 1435).phase, "sunrise");
+  assert.equal(scene(0, 0, 90, 1425, 5).phase, "sunset");
+  const night = describe({
+    time: ["2026-09-05", "2026-09-06"],
+    sunrise: ["2026-09-05T06:00", "2026-09-06T06:05"],
+    sunset: ["2026-09-05T19:15", "2026-09-06T19:45"],
+  }, "UTC", new Date("2026-09-06T02:00Z"));
+  assert.equal(night.previousIndex, 0);
+  assert.equal(night.nextIndex, 1);
+});
+
+test("dock applies Windows taskbar theme independently of app color scheme", () => {
+  const vm=require("node:vm"),fs=require("node:fs");
+  let onTheme;
+  const docEl={dataset:{}};
+  const widget={blur(){},classList:{add(){},remove(){}},addEventListener(){}};
+  const ctx={
+    document:{documentElement:docEl,getElementById:id=>id==="icon"?{append(){}}:widget,addEventListener(){},body:{dataset:{}}},
+    WeatherIcons:{graphic(){},solar(){}},
+    window:{addEventListener(){},weather:{toggle(){},onUpdate(){},menu:async()=>{},onTaskbarTheme(fn){onTheme=fn;}}},
+  };
+  vm.runInNewContext(fs.readFileSync(require.resolve("./dock.js"),"utf8"),ctx);
+  onTheme("dark");
+  assert.equal(docEl.dataset.taskbarTheme,"dark");
+  onTheme("light");
+  assert.equal(docEl.dataset.taskbarTheme,"light");
+});

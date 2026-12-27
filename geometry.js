@@ -18,8 +18,14 @@ function exposedHeight(bar, display) {
   const taskbar = asRect(bar);
   const screen = asRect(display);
   if (!taskbar || !screen) return 0;
-  return Math.min(taskbar.y + taskbar.height, screen.y + screen.height) -
-    Math.max(taskbar.y, screen.y);
+  const horizontal = Math.min(taskbar.x + taskbar.width, screen.x + screen.width) -
+    Math.max(taskbar.x, screen.x);
+  if (horizontal <= 0) return 0;
+  return Math.max(
+    0,
+    Math.min(taskbar.y + taskbar.height, screen.y + screen.height) -
+      Math.max(taskbar.y, screen.y),
+  );
 }
 
 function taskbarVisibility(sample, display, options = {}) {
@@ -52,6 +58,14 @@ function boundsEqual(a, b) {
     a.height === b.height;
 }
 
+function boundsClose(a, b, tolerance = 1) {
+  if (!a || !b) return false;
+  return Math.abs(a.x - b.x) <= tolerance &&
+    Math.abs(a.y - b.y) <= tolerance &&
+    Math.abs(a.width - b.width) <= tolerance &&
+    Math.abs(a.height - b.height) <= tolerance;
+}
+
 module.exports = {
   MIN_TASKBAR_WIDTH,
   MIN_EXPOSED_HEIGHT,
@@ -60,4 +74,5 @@ module.exports = {
   taskbarVisibility,
   geometryDecision,
   boundsEqual,
+  boundsClose,
 };

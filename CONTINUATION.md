@@ -1,5 +1,12 @@
 # Lucent Weather development handoff
 
+## 2026-12-27 · Gemini (Antigravity) · Full triage and taskbar visibility fixes (`gemini/triage-fixes`)
+
+- Fixed taskbar tile visibility and z-order bugs in `Geometry.cs`, `geometry.js`, `placement.js`, `main.js`, and `secondary.js`: replaced the one-shot `raised` latch with bounded cooldown retries and `SWP_ASYNCWINDOWPOS`, widened `IsAbove` z-order walk, enabled Per-Monitor V2 DPI awareness, prevented `Win+D`/Alt+Tab issues via `type: "toolbar"` + `minimizable: false` + `isMinimized()` self-heal, excluded alpha-0 layered overlays and Windows 11 shell hosts, avoided false fullscreen hides under auto-hide taskbars for standard maximized windows, added level-triggered hiding, absorbed 1 DIP fractional-DPI rounding drift, and fixed secondary-monitor taskbar fallback placement and dead-entry cleanup.
+- Fixed sleep/resume and lifecycle bugs in `main.js`, `secondary.js`, `weather-service.cjs`, and `renderer-recovery.js`: paused helper stall watchdogs across suspend/resume, delayed post-wake weather refresh with exponential retry backoff on transient errors, capped optional hourly/air wait after core forecast arrives, prevented click-to-close blur re-open races, clamped panel height on compact work areas, fixed tray menu monitor anchoring, and added non-crashed exit recovery plus a retry circuit breaker.
+- Fixed forecast UI, radar, theme, and installer bugs in `daylight.js`, `solar.js`, `renderer.js`, `radar.js`, `dock.js`, `dock.css`, `refinement.css`, and `Install-LucentWeather.ps1`: aligned nighttime arc labels and previous-evening sunset, reported the true peak hourly rain chance, unlocked no-op refresh clicks, prevented background refreshes and scroll-snap from disrupting location search, added stale daily-list fallback, fixed radar stall on mid-fetch abort/re-entry and zero-sized WMS overlays, synced tile theme to Windows `SystemUsesLightTheme`, forwarded allowed map attribution links externally, and made the Windows installer stop running instances before swapping folders.
+- Verified all 49 automated tests pass (`npm test`), compiled `Geometry.exe` (`npm run build:helper`), verified alpha-0 layered exclusion vs. opaque fullscreen detection natively, and checked `Install-LucentWeather.ps1` PowerShell syntax.
+
 ## 2026-12-15 · Gemini (Antigravity) · Public repo hygiene (`gemini/public-hygiene`)
 
 - Replaced hardcoded `/home/dain0` path in `LUCENTWEATHER-WSL-MAP.md` with `$HOME` and sanitized owner/machine wording in `AGENTS.md` per public-repo hygiene rules.

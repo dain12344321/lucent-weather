@@ -17,6 +17,11 @@ document.addEventListener("contextmenu", async (e) => {
   try { await window.weather.menu(); }
   finally { clearHighlight(); }
 });
+window.weather.onTaskbarTheme?.((theme) => {
+  if (theme === "light" || theme === "dark") {
+    document.documentElement.dataset.taskbarTheme = theme;
+  }
+});
 window.weather.onUpdate((s) => {
   if (s.loading) {
     widget.setAttribute("aria-busy", "true");
@@ -33,7 +38,14 @@ window.weather.onUpdate((s) => {
   const c = s.data.current;
   const theme = Solar.theme(c.weather_code, c.is_day);
   document.body.dataset.weather = theme;
-  const skyAt = Solar.localSky(s.data.daily, s.data.timezone || "UTC");
+  let zone = "UTC";
+  if (s.data.timezone) {
+    try {
+      new Intl.DateTimeFormat("en", { timeZone: s.data.timezone }).format();
+      zone = s.data.timezone;
+    } catch {}
+  }
+  const skyAt = Solar.localSky(s.data.daily, zone);
   const { phase } = skyAt(c.weather_code, c.is_day, Date.now());
   icon.replaceChildren(
     WeatherIcons.graphic(WeatherIcons.weather(c.weather_code, phase)),

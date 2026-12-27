@@ -96,9 +96,12 @@
       set > rise &&
       Number.isFinite(now)
     ) {
+      const minuteDiff = (a, b) => ((((a - b + 720) % 1440) + 1440) % 1440) - 720;
+      const fromRise = minuteDiff(now, rise);
+      const fromSet = minuteDiff(now, set);
       phase = now >= rise && now < set ? "day" : "night";
-      if (now >= rise - 35 && now <= rise + 35) phase = "sunrise";
-      else if (now >= set - 45 && now <= set + 30) phase = "sunset";
+      if (fromRise >= -35 && fromRise <= 35) phase = "sunrise";
+      else if (fromSet >= -45 && fromSet <= 30) phase = "sunset";
     }
     return {
       kind,

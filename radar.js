@@ -18,6 +18,7 @@ const Radar = (() => {
     generation = 0,
     fetching = false,
     fetchingKey = "",
+    fetchAborted = false,
     fetchAbort;
   const el = (id) => document.getElementById(id);
   const status = (message) => {
@@ -66,6 +67,7 @@ const Radar = (() => {
   }
   function cancelFetch() {
     if (fetchAbort) {
+      fetchAborted = true;
       try {
         fetchAbort.abort();
       } catch {}
@@ -195,6 +197,7 @@ const Radar = (() => {
     }
     fetching = true;
     fetchingKey = key;
+    fetchAborted = false;
     const token = key,
       controller =
         typeof AbortController === "function" ? new AbortController() : null;
@@ -228,13 +231,15 @@ const Radar = (() => {
         status(timedOut ? "Radar request timed out · use ↻ to retry" : "Radar unavailable · use ↻ to retry. " + error.message);
     } finally {
       clearTimeout(timeout);
+      const needsRestart = (token !== key || (fetchAborted && !timedOut)) && active && !document.hidden;
       if (fetchingKey === token) {
         fetching = false;
         fetchingKey = "";
+        fetchAborted = false;
         fetchAbort = null;
       }
       updateControls();
-      if (token !== key && active) activate();
+      if (needsRestart) activate();
     }
   }
   function showFrame(value) {
@@ -250,9 +255,14 @@ const Radar = (() => {
       ticket = ++generation,
       bounds = map.getBounds(),
       sw = L.CRS.EPSG3857.project(bounds.getSouthWest()),
-      ne = L.CRS.EPSG3857.project(bounds.getNorthEast()),
-      size = map.getSize(),
-      query = new URLSearchParams({
+      ne = L.CRS.EPSG3857.project(bounds.getNorthEast());
+    let size = map.getSize();
+    if (!size || size.x < 16 || size.y < 16) {
+      map.invalidateSize();
+      size = map.getSize();
+      if (!size || size.x < 16 || size.y < 16) return;
+    }
+    const query = new URLSearchParams({
         service: "WMS",
         version: "1.1.1",
         request: "GetMap",
