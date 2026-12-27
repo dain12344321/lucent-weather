@@ -1,5 +1,11 @@
 # Lucent Weather development handoff
 
+## 2026-12-15 · Gemini (Antigravity) · Public repo hygiene (`gemini/public-hygiene`)
+
+- Replaced hardcoded `/home/dain0` path in `LUCENTWEATHER-WSL-MAP.md` with `$HOME` and sanitized owner/machine wording in `AGENTS.md` per public-repo hygiene rules.
+- Verified `node --test geometry.test.cjs` passes.
+- Rollback: `git revert` this merge.
+
 ## 2026-12-10 · Codex · Taskbar visibility and renderer recovery, v1.1.1
 
 - The native helper excludes Explorer's full-monitor XAML host in both foreground and background coverage checks. Diagnostics identify the window class that actually blocked the taskbar.
